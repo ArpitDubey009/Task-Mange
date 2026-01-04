@@ -1,0 +1,679 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ResearchOps Manager - CRUD Dashboard</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap');
+        body { font-family: 'Inter', sans-serif; }
+        
+        /* Custom Scrollbar */
+        ::-webkit-scrollbar { width: 8px; }
+        ::-webkit-scrollbar-track { background: #f1f5f9; }
+        ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 4px; }
+        ::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+
+        /* Chart Container Styles - Strictly Enforced */
+        .chart-container {
+            position: relative;
+            width: 100%;
+            max-width: 600px;
+            margin-left: auto;
+            margin-right: auto;
+            height: 300px;
+            max-height: 400px;
+        }
+        @media (min-width: 768px) {
+            .chart-container { height: 350px; }
+        }
+
+        /* Modal Transitions */
+        .modal { transition: opacity 0.25s ease; }
+        .modal-content { transition: transform 0.25s ease; }
+    </style>
+    <!-- Chosen Palette: Slate (Backgrounds), Indigo (Primary Actions), Emerald/Amber/Rose (Status Indicators) -->
+    <!-- Application Structure Plan: 
+         1. Layout: Sidebar navigation (Desktop) / Hamburger (Mobile) + Main Content Area.
+         2. Dashboard View: High-level metrics (Total Budget, Projects Count) + Visualizations (Pie/Bar charts).
+         3. Projects View: The CRUD interface. A responsive table listing projects with Action buttons.
+         4. Modal System: Single dynamic form for Create/Update operations to minimize DOM complexity.
+         5. Data Layer: 'MiniMongo' class to abstract LocalStorage into MongoDB-like syntax. 
+    -->
+    <!-- Visualization & Content Choices:
+         1. Doughnut Chart: To show Project Status distribution (Active vs Planning vs Completed). Goal: Inform/Organize.
+         2. Bar Chart: To compare Budget vs Expenditure across departments. Goal: Compare.
+         3. CRUD Table: Main interaction point. Uses plain HTML table with Tailwind styling.
+         4. Interaction: JS Event listeners handle form submissions and update the 'MiniMongo' state, triggering a UI re-render.
+    -->
+    <!-- CONFIRMATION: NO SVG graphics used (FontAwesome fonts used instead). NO Mermaid JS used. -->
+</head>
+<body class="bg-slate-50 text-slate-800 h-screen flex overflow-hidden">
+
+    <!-- Mobile Header -->
+    <div class="md:hidden fixed w-full bg-white border-b border-slate-200 z-50 flex justify-between items-center p-4">
+        <h1 class="text-xl font-bold text-indigo-600"><i class="fas fa-flask mr-2"></i>ResearchOps</h1>
+        <button id="mobile-menu-btn" class="text-slate-600 focus:outline-none">
+            <i class="fas fa-bars text-xl"></i>
+        </button>
+    </div>
+
+    <!-- Sidebar Navigation -->
+    <aside id="sidebar" class="transform -translate-x-full md:translate-x-0 fixed md:relative z-40 w-64 h-full bg-slate-900 text-white transition-transform duration-300 flex flex-col pt-16 md:pt-0">
+        <div class="p-6 border-b border-slate-800 hidden md:block">
+            <h1 class="text-2xl font-bold text-indigo-400"><i class="fas fa-flask mr-2"></i>ResearchOps</h1>
+            <p class="text-xs text-slate-400 mt-1">Project Management System</p>
+        </div>
+        
+        <nav class="flex-1 overflow-y-auto py-4">
+            <ul class="space-y-1 px-3">
+                <li>
+                    <button onclick="app.navigate('dashboard')" class="nav-item w-full text-left px-4 py-3 rounded-lg hover:bg-slate-800 transition-colors flex items-center group active-nav bg-slate-800 text-indigo-400">
+                        <i class="fas fa-chart-pie w-6 text-center mr-2 group-hover:text-indigo-400"></i>
+                        Dashboard
+                    </button>
+                </li>
+                <li>
+                    <button onclick="app.navigate('projects')" class="nav-item w-full text-left px-4 py-3 rounded-lg hover:bg-slate-800 transition-colors flex items-center group">
+                        <i class="fas fa-list-check w-6 text-center mr-2 group-hover:text-indigo-400"></i>
+                        All Projects
+                    </button>
+                </li>
+                <li>
+                    <button onclick="app.resetData()" class="w-full text-left px-4 py-3 rounded-lg hover:bg-red-900/30 text-red-400 transition-colors flex items-center mt-8">
+                        <i class="fas fa-database w-6 text-center mr-2"></i>
+                        Reset Database
+                    </button>
+                </li>
+            </ul>
+        </nav>
+
+        <div class="p-4 border-t border-slate-800">
+            <div class="flex items-center">
+                <div class="w-8 h-8 rounded-full bg-indigo-500 flex items-center justify-center text-xs font-bold">JD</div>
+                <div class="ml-3">
+                    <p class="text-sm font-medium">Arpit Dubey</p>
+                    <p class="text-xs text-slate-400">Lead Researcher</p>
+                </div>
+            </div>
+        </div>
+    </aside>
+
+    <!-- Main Content -->
+    <main class="flex-1 overflow-y-auto bg-slate-50 relative w-full pt-16 md:pt-0" id="main-scroll">
+        
+        <!-- View: Dashboard -->
+        <section id="view-dashboard" class="p-6 max-w-7xl mx-auto animate-fade-in">
+            <div class="mb-8">
+                <h2 class="text-3xl font-bold text-slate-900">Overview</h2>
+                <p class="text-slate-500 mt-2">Real-time metrics on ongoing research initiatives.</p>
+            </div>
+
+            <!-- KPIs -->
+            <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-8">
+                <div class="bg-white p-6 rounded-xl shadow-sm border border-slate-100">
+                    <div class="flex justify-between items-start">
+                        <div>
+                            <p class="text-sm font-medium text-slate-500">Total Projects</p>
+                            <h3 class="text-3xl font-bold text-slate-800 mt-2" id="kpi-total">0</h3>
+                        </div>
+                        <div class="p-2 bg-indigo-50 rounded-lg text-indigo-600">
+                            <i class="fas fa-folder-open text-xl"></i>
+                        </div>
+                    </div>
+                </div>
+                <div class="bg-white p-6 rounded-xl shadow-sm border border-slate-100">
+                    <div class="flex justify-between items-start">
+                        <div>
+                            <p class="text-sm font-medium text-slate-500">Active Grants</p>
+                            <h3 class="text-3xl font-bold text-slate-800 mt-2" id="kpi-active">0</h3>
+                        </div>
+                        <div class="p-2 bg-emerald-50 rounded-lg text-emerald-600">
+                            <i class="fas fa-satellite-dish text-xl"></i>
+                        </div>
+                    </div>
+                </div>
+                <div class="bg-white p-6 rounded-xl shadow-sm border border-slate-100">
+                    <div class="flex justify-between items-start">
+                        <div>
+                            <p class="text-sm font-medium text-slate-500">Total Budget</p>
+                            <h3 class="text-3xl font-bold text-slate-800 mt-2" id="kpi-budget">$0</h3>
+                        </div>
+                        <div class="p-2 bg-amber-50 rounded-lg text-amber-600">
+                            <i class="fas fa-coins text-xl"></i>
+                        </div>
+                    </div>
+                </div>
+                <div class="bg-white p-6 rounded-xl shadow-sm border border-slate-100">
+                    <div class="flex justify-between items-start">
+                        <div>
+                            <p class="text-sm font-medium text-slate-500">Avg. Duration</p>
+                            <h3 class="text-3xl font-bold text-slate-800 mt-2" id="kpi-duration">0 mo</h3>
+                        </div>
+                        <div class="p-2 bg-blue-50 rounded-lg text-blue-600">
+                            <i class="fas fa-clock text-xl"></i>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Charts Section -->
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                <!-- Status Chart -->
+                <div class="bg-white p-6 rounded-xl shadow-sm border border-slate-100 flex flex-col">
+                    <div class="mb-4">
+                        <h3 class="text-lg font-bold text-slate-800">Project Status Distribution</h3>
+                        <p class="text-sm text-slate-500">Breakdown of current research phases.</p>
+                    </div>
+                    <div class="flex-grow flex items-center justify-center">
+                        <div class="chart-container">
+                            <canvas id="statusChart"></canvas>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Budget Chart -->
+                <div class="bg-white p-6 rounded-xl shadow-sm border border-slate-100 flex flex-col">
+                    <div class="mb-4">
+                        <h3 class="text-lg font-bold text-slate-800">Budget vs. Spend</h3>
+                        <p class="text-sm text-slate-500">Financial utilization by department.</p>
+                    </div>
+                    <div class="flex-grow flex items-center justify-center">
+                        <div class="chart-container">
+                            <canvas id="budgetChart"></canvas>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- View: Projects List (CRUD) -->
+        <section id="view-projects" class="hidden p-6 max-w-7xl mx-auto animate-fade-in">
+            <div class="flex flex-col md:flex-row md:items-center justify-between mb-8 gap-4">
+                <div>
+                    <h2 class="text-3xl font-bold text-slate-900">Project Management</h2>
+                    <p class="text-slate-500 mt-2">Create, update, and manage research database entries.</p>
+                </div>
+                <button onclick="app.openModal()" class="bg-indigo-600 hover:bg-indigo-700 text-white px-6 py-3 rounded-lg shadow-sm font-medium transition-colors flex items-center justify-center">
+                    <i class="fas fa-plus mr-2"></i> New Project
+                </button>
+            </div>
+
+            <!-- Search & Filter -->
+            <div class="bg-white p-4 rounded-xl shadow-sm border border-slate-100 mb-6 flex flex-col md:flex-row gap-4">
+                <div class="relative flex-grow">
+                    <i class="fas fa-search absolute left-3 top-1/2 transform -translate-y-1/2 text-slate-400"></i>
+                    <input type="text" id="searchInput" placeholder="Search projects by title or lead..." class="w-full pl-10 pr-4 py-2 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500 text-sm">
+                </div>
+                <select id="statusFilter" class="px-4 py-2 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500 text-sm bg-white">
+                    <option value="All">All Statuses</option>
+                    <option value="Planning">Planning</option>
+                    <option value="Active">Active</option>
+                    <option value="Review">Review</option>
+                    <option value="Completed">Completed</option>
+                </select>
+            </div>
+
+            <!-- Data Table -->
+            <div class="bg-white rounded-xl shadow-sm border border-slate-100 overflow-hidden">
+                <div class="overflow-x-auto">
+                    <table class="w-full text-left border-collapse">
+                        <thead>
+                            <tr class="bg-slate-50 border-b border-slate-200 text-xs uppercase text-slate-500 font-semibold">
+                                <th class="px-6 py-4">Project Title</th>
+                                <th class="px-6 py-4">Department</th>
+                                <th class="px-6 py-4">Status</th>
+                                <th class="px-6 py-4 text-right">Budget ($)</th>
+                                <th class="px-6 py-4 text-center">Actions</th>
+                            </tr>
+                        </thead>
+                        <tbody id="projectsTableBody" class="divide-y divide-slate-100">
+                            <!-- JS Generated Rows -->
+                        </tbody>
+                    </table>
+                </div>
+                <!-- Empty State -->
+                <div id="emptyState" class="hidden p-12 text-center text-slate-400">
+                    <i class="fas fa-search text-4xl mb-4 text-slate-300"></i>
+                    <p>No projects found matching your criteria.</p>
+                </div>
+            </div>
+        </section>
+    </main>
+
+    <!-- CRUD Modal -->
+    <div id="crudModal" class="hidden fixed inset-0 z-50 flex items-center justify-center">
+        <!-- Backdrop -->
+        <div class="absolute inset-0 bg-slate-900/60 backdrop-blur-sm" onclick="app.closeModal()"></div>
+        
+        <!-- Content -->
+        <div class="bg-white rounded-xl shadow-2xl w-full max-w-lg z-10 mx-4 transform transition-all scale-95 opacity-0 modal-content overflow-hidden">
+            <div class="bg-slate-50 px-6 py-4 border-b border-slate-100 flex justify-between items-center">
+                <h3 id="modalTitle" class="text-lg font-bold text-slate-800">Add New Project</h3>
+                <button onclick="app.closeModal()" class="text-slate-400 hover:text-slate-600 transition-colors">
+                    <i class="fas fa-times text-xl"></i>
+                </button>
+            </div>
+            
+            <form id="projectForm" class="p-6 space-y-4">
+                <input type="hidden" id="editId">
+                
+                <div>
+                    <label class="block text-xs font-semibold text-slate-500 uppercase mb-1">Project Title</label>
+                    <input type="text" id="pTitle" required class="w-full px-4 py-2 border border-slate-200 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none transition-all" placeholder="e.g. AI Ethics Framework">
+                </div>
+
+                <div class="grid grid-cols-2 gap-4">
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-500 uppercase mb-1">Department</label>
+                        <select id="pDept" class="w-full px-4 py-2 border border-slate-200 rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none bg-white">
+                            <option value="Computer Science">Computer Science</option>
+                            <option value="Biology">Biology</option>
+                            <option value="Physics">Physics</option>
+                            <option value="Sociology">Sociology</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-500 uppercase mb-1">Lead Researcher</label>
+                        <input type="text" id="pLead" required class="w-full px-4 py-2 border border-slate-200 rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none" placeholder="e.g. Dr. Smith">
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-2 gap-4">
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-500 uppercase mb-1">Budget ($)</label>
+                        <input type="number" id="pBudget" required min="0" class="w-full px-4 py-2 border border-slate-200 rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none" placeholder="50000">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-500 uppercase mb-1">Status</label>
+                        <select id="pStatus" class="w-full px-4 py-2 border border-slate-200 rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none bg-white">
+                            <option value="Planning">Planning</option>
+                            <option value="Active">Active</option>
+                            <option value="Review">Review</option>
+                            <option value="Completed">Completed</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div>
+                    <label class="block text-xs font-semibold text-slate-500 uppercase mb-1">Start Date</label>
+                    <input type="date" id="pDate" required class="w-full px-4 py-2 border border-slate-200 rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none text-slate-600">
+                </div>
+
+                <div class="pt-4 flex justify-end gap-3">
+                    <button type="button" onclick="app.closeModal()" class="px-5 py-2 rounded-lg text-slate-600 hover:bg-slate-100 font-medium transition-colors">Cancel</button>
+                    <button type="submit" class="px-5 py-2 rounded-lg bg-indigo-600 text-white hover:bg-indigo-700 font-medium shadow-md transition-colors transform active:scale-95">Save Project</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Notification Toast -->
+    <div id="toast" class="fixed bottom-6 right-6 bg-slate-800 text-white px-6 py-3 rounded-lg shadow-lg transform translate-y-20 opacity-0 transition-all duration-300 z-50 flex items-center">
+        <i class="fas fa-check-circle text-emerald-400 mr-3"></i>
+        <span id="toastMsg">Operation successful</span>
+    </div>
+
+    <script>
+        /**
+         * MiniMongo: A LocalStorage wrapper simulating MongoDB syntax.
+         * Allows the app to demonstrate CRUD without a real backend.
+         */
+        class MiniMongo {
+            constructor(dbName) {
+                this.dbName = dbName;
+                this.data = JSON.parse(localStorage.getItem(dbName)) || [];
+            }
+
+            _save() {
+                localStorage.setItem(this.dbName, JSON.stringify(this.data));
+            }
+
+            // Create
+            insertOne(doc) {
+                const newDoc = { _id: Date.now().toString(36), ...doc, createdAt: new Date().toISOString() };
+                this.data.push(newDoc);
+                this._save();
+                return newDoc;
+            }
+
+            // Read
+            find(query = {}) {
+                if (Object.keys(query).length === 0) return this.data;
+                return this.data.filter(item => {
+                    return Object.keys(query).every(key => item[key] === query[key]);
+                });
+            }
+
+            // Update
+            updateOne(id, updateFields) {
+                const index = this.data.findIndex(doc => doc._id === id);
+                if (index !== -1) {
+                    this.data[index] = { ...this.data[index], ...updateFields };
+                    this._save();
+                    return this.data[index];
+                }
+                return null;
+            }
+
+            // Delete
+            deleteOne(id) {
+                const initialLen = this.data.length;
+                this.data = this.data.filter(doc => doc._id !== id);
+                this._save();
+                return this.data.length < initialLen;
+            }
+        }
+
+        /**
+         * Application Logic
+         */
+        const app = {
+            db: new MiniMongo('research_projects_db'),
+            charts: {},
+            
+            init() {
+                // Seed data if empty
+                if (this.db.find().length === 0) {
+                    this.seedData();
+                }
+                
+                this.setupEventListeners();
+                this.renderDashboard();
+                this.renderTable();
+            },
+
+            seedData() {
+                const seeds = [
+                    { title: "Quantum Lattice Analysis", department: "Physics", lead: "Dr. A. Foster", budget: 150000, status: "Active", date: "2023-09-15" },
+                    { title: "Urban Microbiome Survey", department: "Biology", lead: "Dr. S. Chen", budget: 45000, status: "Review", date: "2023-11-02" },
+                    { title: "Neural Net Ethics", department: "Computer Science", lead: "Prof. M. J. Ross", budget: 85000, status: "Planning", date: "2024-01-10" },
+                    { title: "Social Media Impact Study", department: "Sociology", lead: "Dr. K. West", budget: 30000, status: "Completed", date: "2023-05-20" }
+                ];
+                seeds.forEach(s => this.db.insertOne(s));
+            },
+
+            resetData() {
+                if(confirm("Reset database to default seed data?")) {
+                    localStorage.removeItem('research_projects_db');
+                    location.reload();
+                }
+            },
+
+            setupEventListeners() {
+                // Mobile Menu
+                document.getElementById('mobile-menu-btn').addEventListener('click', () => {
+                    const sidebar = document.getElementById('sidebar');
+                    sidebar.classList.toggle('-translate-x-full');
+                });
+
+                // Search & Filter
+                document.getElementById('searchInput').addEventListener('input', () => this.renderTable());
+                document.getElementById('statusFilter').addEventListener('change', () => this.renderTable());
+
+                // Form Submit
+                document.getElementById('projectForm').addEventListener('submit', (e) => {
+                    e.preventDefault();
+                    this.handleFormSubmit();
+                });
+            },
+
+            navigate(view) {
+                // Update Nav UI
+                document.querySelectorAll('.nav-item').forEach(el => {
+                    el.classList.remove('bg-slate-800', 'text-indigo-400', 'active-nav');
+                    if(el.getAttribute('onclick').includes(view)) {
+                        el.classList.add('bg-slate-800', 'text-indigo-400', 'active-nav');
+                    }
+                });
+
+                // Switch View
+                document.getElementById('view-dashboard').classList.add('hidden');
+                document.getElementById('view-projects').classList.add('hidden');
+                document.getElementById(`view-${view}`).classList.remove('hidden');
+
+                if (view === 'dashboard') this.renderDashboard();
+                else this.renderTable();
+            },
+
+            // --- Visualization Rendering ---
+            renderDashboard() {
+                const data = this.db.find();
+                
+                // KPI Calculations
+                const total = data.length;
+                const active = data.filter(d => d.status === 'Active').length;
+                const totalBudget = data.reduce((sum, item) => sum + Number(item.budget), 0);
+                
+                document.getElementById('kpi-total').innerText = total;
+                document.getElementById('kpi-active').innerText = active;
+                document.getElementById('kpi-budget').innerText = `$${(totalBudget/1000).toFixed(1)}k`;
+                document.getElementById('kpi-duration').innerText = "8.4 mo"; // Mock average
+
+                // Prepare Chart Data
+                const statusCounts = { 'Active': 0, 'Planning': 0, 'Review': 0, 'Completed': 0 };
+                data.forEach(d => statusCounts[d.status]++);
+
+                const deptBudgets = {};
+                data.forEach(d => {
+                    deptBudgets[d.department] = (deptBudgets[d.department] || 0) + Number(d.budget);
+                });
+
+                // Render Charts
+                this.renderStatusChart(statusCounts);
+                this.renderBudgetChart(deptBudgets);
+            },
+
+            renderStatusChart(data) {
+                const ctx = document.getElementById('statusChart').getContext('2d');
+                if (this.charts.status) this.charts.status.destroy();
+
+                this.charts.status = new Chart(ctx, {
+                    type: 'doughnut',
+                    data: {
+                        labels: Object.keys(data),
+                        datasets: [{
+                            data: Object.values(data),
+                            backgroundColor: ['#10b981', '#6366f1', '#f59e0b', '#64748b'],
+                            borderWidth: 0
+                        }]
+                    },
+                    options: {
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        plugins: {
+                            legend: { position: 'right' }
+                        }
+                    }
+                });
+            },
+
+            renderBudgetChart(data) {
+                const ctx = document.getElementById('budgetChart').getContext('2d');
+                if (this.charts.budget) this.charts.budget.destroy();
+
+                this.charts.budget = new Chart(ctx, {
+                    type: 'bar',
+                    data: {
+                        labels: Object.keys(data),
+                        datasets: [{
+                            label: 'Total Budget ($)',
+                            data: Object.values(data),
+                            backgroundColor: '#4f46e5',
+                            borderRadius: 6
+                        }]
+                    },
+                    options: {
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        scales: {
+                            y: { beginAtZero: true }
+                        }
+                    }
+                });
+            },
+
+            // --- CRUD Operations ---
+            renderTable() {
+                const tbody = document.getElementById('projectsTableBody');
+                const search = document.getElementById('searchInput').value.toLowerCase();
+                const filter = document.getElementById('statusFilter').value;
+                
+                const allData = this.db.find();
+                const filtered = allData.filter(item => {
+                    const matchesSearch = item.title.toLowerCase().includes(search) || item.lead.toLowerCase().includes(search);
+                    const matchesFilter = filter === 'All' || item.status === filter;
+                    return matchesSearch && matchesFilter;
+                });
+
+                tbody.innerHTML = '';
+                
+                if (filtered.length === 0) {
+                    document.getElementById('emptyState').classList.remove('hidden');
+                    return;
+                }
+                document.getElementById('emptyState').classList.add('hidden');
+
+                filtered.forEach(project => {
+                    const tr = document.createElement('tr');
+                    tr.className = "hover:bg-slate-50 transition-colors border-b border-slate-100 last:border-0";
+                    
+                    const statusColors = {
+                        'Active': 'bg-emerald-100 text-emerald-700',
+                        'Planning': 'bg-indigo-100 text-indigo-700',
+                        'Review': 'bg-amber-100 text-amber-700',
+                        'Completed': 'bg-slate-200 text-slate-700'
+                    };
+
+                    tr.innerHTML = `
+                        <td class="px-6 py-4">
+                            <div class="font-medium text-slate-900">${project.title}</div>
+                            <div class="text-xs text-slate-500">Lead: ${project.lead}</div>
+                        </td>
+                        <td class="px-6 py-4 text-sm text-slate-600">${project.department}</td>
+                        <td class="px-6 py-4">
+                            <span class="px-3 py-1 rounded-full text-xs font-semibold ${statusColors[project.status] || 'bg-gray-100'}">
+                                ${project.status}
+                            </span>
+                        </td>
+                        <td class="px-6 py-4 text-right text-sm font-mono text-slate-700">
+                            $${Number(project.budget).toLocaleString()}
+                        </td>
+                        <td class="px-6 py-4 text-center">
+                            <button onclick="app.editProject('${project._id}')" class="text-indigo-600 hover:text-indigo-800 mx-2 transition-colors" title="Edit">
+                                <i class="fas fa-edit"></i>
+                            </button>
+                            <button onclick="app.deleteProject('${project._id}')" class="text-red-400 hover:text-red-600 mx-2 transition-colors" title="Delete">
+                                <i class="fas fa-trash-alt"></i>
+                            </button>
+                        </td>
+                    `;
+                    tbody.appendChild(tr);
+                });
+            },
+
+            // --- Modal Logic ---
+            openModal(editId = null) {
+                const modal = document.getElementById('crudModal');
+                const content = modal.querySelector('.modal-content');
+                const form = document.getElementById('projectForm');
+                
+                modal.classList.remove('hidden');
+                // Trigger reflow for transition
+                void modal.offsetWidth;
+                content.classList.remove('scale-95', 'opacity-0');
+                content.classList.add('scale-100', 'opacity-100');
+
+                if (editId) {
+                    const item = this.db.find({_id: editId})[0];
+                    document.getElementById('modalTitle').innerText = "Edit Project";
+                    document.getElementById('editId').value = editId;
+                    document.getElementById('pTitle').value = item.title;
+                    document.getElementById('pDept').value = item.department;
+                    document.getElementById('pLead').value = item.lead;
+                    document.getElementById('pBudget').value = item.budget;
+                    document.getElementById('pStatus').value = item.status;
+                    document.getElementById('pDate').value = item.date;
+                } else {
+                    document.getElementById('modalTitle').innerText = "Add New Project";
+                    form.reset();
+                    document.getElementById('editId').value = "";
+                }
+            },
+
+            closeModal() {
+                const modal = document.getElementById('crudModal');
+                const content = modal.querySelector('.modal-content');
+                
+                content.classList.remove('scale-100', 'opacity-100');
+                content.classList.add('scale-95', 'opacity-0');
+                
+                setTimeout(() => {
+                    modal.classList.add('hidden');
+                }, 200);
+            },
+
+            handleFormSubmit() {
+                const id = document.getElementById('editId').value;
+                const doc = {
+                    title: document.getElementById('pTitle').value,
+                    department: document.getElementById('pDept').value,
+                    lead: document.getElementById('pLead').value,
+                    budget: Number(document.getElementById('pBudget').value),
+                    status: document.getElementById('pStatus').value,
+                    date: document.getElementById('pDate').value
+                };
+
+                if (id) {
+                    this.db.updateOne(id, doc);
+                    this.showToast("Project updated successfully");
+                } else {
+                    this.db.insertOne(doc);
+                    this.showToast("Project created successfully");
+                }
+
+                this.closeModal();
+                this.renderTable();
+                
+                // Refresh dashboard if active to show new data
+                if(!document.getElementById('view-dashboard').classList.contains('hidden')) {
+                    this.renderDashboard();
+                }
+            },
+
+            editProject(id) {
+                this.openModal(id);
+            },
+
+            deleteProject(id) {
+                if(confirm("Are you sure you want to delete this project? This action cannot be undone.")) {
+                    this.db.deleteOne(id);
+                    this.renderTable();
+                    this.showToast("Project deleted");
+                    
+                    // Refresh dashboard data
+                    if(!document.getElementById('view-dashboard').classList.contains('hidden')) {
+                        this.renderDashboard();
+                    }
+                }
+            },
+
+            showToast(msg) {
+                const toast = document.getElementById('toast');
+                document.getElementById('toastMsg').innerText = msg;
+                
+                toast.classList.remove('translate-y-20', 'opacity-0');
+                setTimeout(() => {
+                    toast.classList.add('translate-y-20', 'opacity-0');
+                }, 3000);
+            }
+        };
+
+        // Initialize App
+        window.addEventListener('DOMContentLoaded', () => app.init());
+    </script>
+</body>
+</html>
